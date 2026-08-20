@@ -48,10 +48,15 @@ def _get(url: str, *, headers: dict[str, str] | None = None,
             if response.status_code == 200:
                 return response
             if response.status_code in (401, 403, 404):
-                raise SourceError(
-                    f"HTTP {response.status_code} for {url.split('?')[0]} "
-                    f"- the source is no longer publicly readable."
-                )
+                # Retrying will not help, and the two cases need different
+                # remedies, so say which one this is.
+                target = url.split("?")[0]
+                if "thesleepcompany.in" in target:
+                    hint = ("the key was rejected (wrong or rotated), or this "
+                            "host's IP is not allowed to call the API")
+                else:
+                    hint = "the sheet is no longer readable without signing in"
+                raise SourceError(f"HTTP {response.status_code} for {target} - {hint}.")
             last = SourceError(f"HTTP {response.status_code}")
         except SourceError:
             raise

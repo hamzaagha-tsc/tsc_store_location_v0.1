@@ -50,12 +50,18 @@ def main() -> None:
         )
     elif status.get("geo_from_snapshot"):
         # Sheets loaded but the API did not: store details are current, while
-        # coordinates and distances come from the last good snapshot.
+        # coordinates and distances come from the last good snapshot. Quote the
+        # underlying error, because "key not set" and "key rejected" look
+        # identical from the outside but need different fixes.
+        reason = next((e for e in status.get("errors", []) if "Stores API" in e), "")
         st.warning(
-            f"**Stores API unreachable.** Store and product data is live, but "
-            f"map coordinates for {status['geo_from_snapshot']} stores come from "
-            f"the offline snapshot, so distances are approximate. "
-            f"Check that `TSC_API_KEY` is set correctly.",
+            f"**Stores API unreachable.** Store and product data is live, but map "
+            f"coordinates for {status['geo_from_snapshot']} stores come from the "
+            f"offline snapshot, so distances are approximate."
+            + (f"\n\nReason: `{reason}`" if reason else "")
+            + "\n\nIf the key is unset, add `TSC_API_KEY` under App settings → "
+              "Secrets. If it was rejected, the key is wrong or this host's IP "
+              "is not allowed to call the API.",
             icon="⚠️",
         )
     elif status.get("errors"):
