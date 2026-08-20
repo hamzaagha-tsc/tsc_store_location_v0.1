@@ -33,7 +33,7 @@ name-matching is needed.
 |---|---|---|
 | **Display sheet** (published CSV) | products on display, per-store unit counts, zone, ASM | `DISPLAY_SHEET_CSV` |
 | **Store details sheet** (CSV export) | address, phone, email, floor, active/inactive flag | `STORE_DETAILS_CSV` |
-| **Stores API** (`api.thesleepcompany.in`) | coordinates, pincode, timings, ratings, map links, **server-computed distances** | `TSC_API_URL` |
+| **Stores API** (`api.thesleepcompany.in`) | coordinates, pincode, timings, ratings, map links | `TSC_API_URL` |
 
 All in [`tsc/config.py`](tsc/config.py) — the single place to change a URL.
 
@@ -47,6 +47,32 @@ products. **Cell values are unit counts, not text** — `0` means not on display
 The parser reads columns by *header name*, not position, so inserting a product
 column no longer corrupts the data the way it did before. Trailing `#N/A`
 formula columns are skipped automatically.
+
+## How stores are ranked
+
+Two rules, in order:
+
+1. **Stores whose own pincode matches the search come first.** They are in the
+   customer's postal area by definition. They show `EXACT` on the card.
+2. **Everything else by great-circle distance** from the searched pincode,
+   computed from our own store coordinates.
+
+The origin for the searched pincode resolves in this order: the centroid of any
+stores sitting on that pincode → the bundled area directory → postalpincode.in
+plus Nominatim → the centroid of our stores sharing the 3-digit prefix → a city
+centroid. The last two are offline, so a rate-limited geocoder cannot leave a
+search unrankable.
+
+**The stores API's `distance` field is deliberately not used for ranking.** It
+is not measured from the searched pincode: it routinely reports a road distance
+shorter than the straight-line distance, which is geometrically impossible. For
+pincode 560064 it placed a store standing on that very pincode 11.3 km away
+while ranking one 5.4 km out as 2.4 km; for 122101 it put Felix Plaza Mall
+(122001, 9.6 km away) ahead of two stores actually on 122101. The API's
+*coordinates* are accurate and are used; its distances are consulted only if we
+cannot resolve an origin at all.
+
+`tools/selftest.py` covers these rules so the behaviour cannot regress.
 
 ## Freshness and fallback
 
@@ -129,9 +155,23 @@ tools/
 ## Checks
 
 ```bash
-python tools/verify_sources.py   # field coverage across the join
-python tools/selftest.py         # end-to-end assertions
+python tools/verify_sources.py      # field coverage across the join
+python tools/selftest.py            # end-to-end assertions, incl. ranking rules
+python tools/test_product_filter.py # widget test via Streamlit's AppTest harness
 ```
+
+## Display names
+
+Names render exactly as the sheets spell them, with one exception: `pretty()` in
+[`tsc/ui.py`](tsc/ui.py) rewrites the standalone word `Ai` to `AI`, so
+"Ai Mattress Split Sheet" reads correctly. The word-boundary match leaves
+"Airia Mall", "AeroPlus" and "SensAI" alone.
+
+This is **display-only** — lookups, joins and the product catalog all keep the
+sheet's exact text, so renaming a product in the sheet still flows straight
+through. Add further corrections to `_SPELLING` rather than editing render
+sites, and apply them with `ui.pretty` / `ui.esc_pretty`, or `format_func` on a
+widget.
 
 ## Notes on the rebuild
 

@@ -1,0 +1,21 @@
+# This file MUST be committed. Without it Streamlit falls back to its default
+# red theme and, if the viewer's OS prefers dark, to dark widget surfaces --
+# which renders as dark inputs on the app's light background.
+#
+# tsc/ui.py also pins the same colours in CSS so the interface still holds up
+# if this file is ever missing, but keep both in sync.
+
+[theme]
+base = "light"
+primaryColor = "#4f46e5"
+backgroundColor = "#f8fafc"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#1e293b"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = false

@@ -39,29 +39,35 @@ def render(stores: list[Store], status: dict) -> None:
         ui.empty_state("No products found", "The display sheet returned no product columns.")
         return
 
-    with st.form("product_search"):
-        columns = st.columns([3, 4, 2, 1.4])
-        with columns[0]:
-            category = st.selectbox("Category", [ALL_CATEGORIES] + sorted(catalog))
-        with columns[1]:
-            options = (
-                sorted({p for items in catalog.values() for p in items})
-                if category == ALL_CATEGORIES
-                else sorted(catalog[category])
-            )
-            product = st.selectbox("Product", options)
-        with columns[2]:
-            raw = st.text_input("Pincode", max_chars=6, placeholder="6-digit pincode")
-        with columns[3]:
-            ui.md("<div style='height:1.75rem'></div>")
-            submitted = st.form_submit_button("Search", type="primary",
-                                              use_container_width=True)
+    # Deliberately NOT wrapped in st.form: widgets inside a form do not rerun
+    # until it is submitted, so picking a category could not narrow the product
+    # list. Plain widgets plus a button keep the two selects in step.
+    columns = st.columns([3, 4, 2, 1.4])
+    with columns[0]:
+        category = st.selectbox(
+            "Category", [ALL_CATEGORIES] + sorted(catalog), format_func=ui.pretty
+        )
+    with columns[1]:
+        options = (
+            sorted({p for items in catalog.values() for p in items})
+            if category == ALL_CATEGORIES
+            else sorted(catalog[category])
+        )
+        product = st.selectbox("Product", options, format_func=ui.pretty)
+    with columns[2]:
+        raw = st.text_input("Pincode", max_chars=6, placeholder="6-digit pincode")
+    with columns[3]:
+        ui.md("<div style='height:1.75rem'></div>")
+        submitted = st.button("Search", type="primary", use_container_width=True,
+                              key="product_search_go")
 
-    total_stocking = sum(1 for s in stores if s.has_product(product)) if product else 0
     if product:
+        total_stocking = sum(1 for s in stores if s.has_product(product))
+        scope = "" if category == ALL_CATEGORIES else f" in {ui.pretty(category)}"
+        noun = "product" if len(options) == 1 else "products"
         st.caption(
-            f"{total_stocking} of {len(stores)} experience centers have "
-            f"**{product}** on display nationally."
+            f"{len(options)} {noun}{scope} · {total_stocking} of {len(stores)} "
+            f"experience centers have **{ui.pretty(product)}** on display nationally."
         )
 
     # Cached in session state so the card buttons do not wipe the results;
@@ -71,11 +77,12 @@ def render(stores: list[Store], status: dict) -> None:
         if len(pincode) != 6:
             st.warning("Please enter a valid 6-digit pincode.")
             return
-        with st.spinner(f"Finding stores with {product} near {pincode}..."):
+        with st.spinner(f"Finding stores with {ui.pretty(product)} near {pincode}..."):
             distances = store_locator._api_distances(pincode)
             origin = geo.coords_for_pincode(pincode, stores)
             ranked = apply_distances(
-                [Store.from_dict(s.to_dict()) for s in stores], origin, distances
+                [Store.from_dict(s.to_dict()) for s in stores], origin, distances,
+                searched_pincode=pincode,
             )
         st.session_state[_RESULT_KEY] = {
             "pincode": pincode, "product": product,
@@ -97,7 +104,7 @@ def render(stores: list[Store], status: dict) -> None:
     if not matching:
         ui.empty_state(
             "Not on display nearby",
-            f"No experience center currently has {product} on display.",
+            f"No experience center currently has {ui.pretty(product)} on display.",
             icon="🛏️",
         )
     else:
@@ -108,10 +115,10 @@ def render(stores: list[Store], status: dict) -> None:
             <div style="text-align:center;margin:1.25rem 0 .5rem">
               <span class="tsc-kicker">Nearest store with this product</span>
               <h2 style="font-size:1.15rem;font-weight:700;color:#1e293b;margin:0">
-                {ui.esc(product)}</h2>
+                {ui.esc_pretty(product)}</h2>
               <p style="color:#64748b;font-size:.78rem;margin:.25rem 0 0">
                 {units} unit{'s' if units != 1 else ''} on display at
-                {ui.esc(nearest.display_name)}</p>
+                {ui.esc_pretty(nearest.display_name)}</p>
             </div>
             """)
 

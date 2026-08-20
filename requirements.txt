@@ -1,4 +1,8 @@
-streamlit>=1.40
-requests>=2.31
-folium>=0.17
-streamlit-folium>=0.20
+# Pinned deliberately. Streamlit renames internal DOM test-ids between minor
+# releases (tabs moved from data-baseweb="tab" to data-testid="stTab" in 1.59),
+# and the UI styling targets those. Upgrade intentionally, then re-check the
+# interface -- do not let the deploy float to whatever is newest.
+streamlit==1.62.0
+requests==2.34.2
+folium==0.20.0
+streamlit-folium==0.27.4

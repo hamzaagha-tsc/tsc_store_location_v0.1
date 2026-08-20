@@ -8,6 +8,7 @@ values the React app used so the rebuild matches the original screen for screen.
 from __future__ import annotations
 
 import html
+import re
 
 import streamlit as st
 
@@ -64,8 +65,33 @@ def sort_categories(categories) -> list[str]:
     return known + extra
 
 
+# Display-only spelling corrections applied to names coming from the sheets.
+# The underlying values are never rewritten: lookups, joins and the product
+# catalog all keep the sheet's exact text, so a rename in the sheet still
+# flows through untouched.
+_SPELLING = (
+    # "Ai Mattress Split Sheet" -> "AI ...". \b stops it touching Airia,
+    # AeroPlus, Chair or any other word that merely contains these letters.
+    (re.compile(r"\bAi\b", re.IGNORECASE), "AI"),
+)
+
+
+def pretty(text) -> str:
+    """Human-facing form of a sheet-supplied name."""
+    out = str(text or "")
+    for pattern, replacement in _SPELLING:
+        out = pattern.sub(replacement, out)
+    return out
+
+
 def esc(value) -> str:
+    """HTML-escape a value for interpolation into markup."""
     return html.escape(str(value or ""))
+
+
+def esc_pretty(value) -> str:
+    """Apply display spelling, then escape. Use for any sheet-derived name."""
+    return html.escape(pretty(value))
 
 
 def flatten(markup: str) -> str:
@@ -285,37 +311,127 @@ CSS = """
   .tsc-footer .ok .d {width: .375rem; height: .375rem; border-radius: 9999px; background: #4ade80;}
   .tsc-footer .ok .d.warn {background: #fbbf24;}
 
-  /* ---- streamlit widget restyling ---- */
+  /* ---- theme hardening -------------------------------------------------
+     The app is deliberately light-only. Streamlit resolves its own theme from
+     config.toml / the viewer's OS preference, so every widget surface is
+     pinned here as well: if config.toml is missing or a dark base is chosen,
+     the interface must not end up as dark widgets on a light page.        */
+  :root, .stApp {color-scheme: light;}
+  html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+    background: #f8fafc !important; color: #1e293b;
+  }
+  [data-testid="stHeader"] {background: transparent;}
+
+  /* ---- tabs (data-testid="stTab" since 1.59; data-baseweb before that) ---- */
+  div:has(> [data-testid="stTab"]),
   .stTabs [data-baseweb="tab-list"] {
-    gap: 0; background: #fff; border-bottom: 1px solid #e2e8f0;
-    margin: 0 -1rem; padding: 0 1rem; overflow-x: auto;
+    background: #fff; border-bottom: 1px solid #e2e8f0;
+    margin: 0 -1rem; padding: 0 1rem;
   }
-  .stTabs [data-baseweb="tab"] {
-    height: auto; padding: 1rem .9rem; background: transparent;
-    border-bottom: 2px solid transparent; border-radius: 0;
-    font-size: .68rem; font-weight: 700; text-transform: uppercase;
-    letter-spacing: .12em; color: #94a3b8; white-space: nowrap;
+  /* Wrap rather than scroll, so every tab stays reachable at any width.
+     The tab strip is an unlabelled div, so it is matched by :has() on its
+     children. Do NOT substitute a positional selector such as
+     `[data-testid="stTabs"] > div > div` -- that also matches containers
+     inside the tab panel and forces flex layout onto page content. */
+  div:has(> [data-testid="stTab"]),
+  .stTabs [data-baseweb="tab-list"] {
+    display: flex !important; flex-wrap: wrap !important;
+    overflow-x: visible !important; gap: 0 !important;
   }
-  .stTabs [data-baseweb="tab"]:hover {color: #475569; background: transparent;}
-  .stTabs [aria-selected="true"] {color: #4f46e5 !important; border-bottom-color: #4f46e5 !important;}
-  .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] {display: none;}
+  [data-testid="stTab"], .stTabs [data-baseweb="tab"] {
+    height: auto !important; padding: .9rem .85rem !important;
+    background: transparent !important; border-radius: 0 !important;
+    border-bottom: 2px solid transparent !important;
+    font-size: .68rem !important; font-weight: 700 !important;
+    text-transform: uppercase !important; letter-spacing: .11em !important;
+    color: #94a3b8 !important; white-space: nowrap;
+  }
+  [data-testid="stTab"] p, .stTabs [data-baseweb="tab"] p {
+    font-size: .68rem !important; font-weight: 700 !important;
+    text-transform: uppercase !important; letter-spacing: .11em !important;
+    color: inherit !important; margin: 0 !important;
+  }
+  [data-testid="stTab"]:hover, .stTabs [data-baseweb="tab"]:hover {color: #475569 !important;}
+  [data-testid="stTab"][aria-selected="true"],
+  .stTabs [aria-selected="true"] {
+    color: #4f46e5 !important; border-bottom-color: #4f46e5 !important;
+  }
+  [data-baseweb="tab-highlight"], [data-baseweb="tab-border"] {display: none !important;}
 
-  div[data-testid="stTextInput"] input, div[data-testid="stSelectbox"] > div > div {
-    border-radius: .5rem !important; border-color: #cbd5e1 !important; font-size: .88rem !important;
+  /* ---- text inputs / selects ----
+     The tinted surface lives on the *RootElement / *Container wrapper, not on
+     the <input>, so under a dark base only the wrapper turns dark. Pin both. */
+  [data-testid="stTextInputRootElement"],
+  [data-testid="stNumberInputContainer"],
+  [data-testid="stTextInputField"],
+  [data-testid="stNumberInputField"],
+  div[data-testid="stTextInput"] input,
+  div[data-testid="stNumberInput"] input,
+  div[data-testid="stSelectbox"] > div > div,
+  div[data-baseweb="input"], div[data-baseweb="select"] > div,
+  div[data-baseweb="base-input"] {
+    background: #fff !important; color: #1e293b !important;
+    border-radius: .5rem !important; border-color: #cbd5e1 !important;
+    font-size: .88rem !important;
   }
+  div[data-testid="stTextInput"] input::placeholder {color: #94a3b8 !important; opacity: 1;}
   div[data-testid="stTextInput"] input:focus {
-    border-color: #4f46e5 !important; box-shadow: 0 0 0 2px rgba(79,70,229,.2) !important;
+    border-color: #4f46e5 !important; box-shadow: 0 0 0 2px rgba(79,70,229,.18) !important;
   }
-  .stButton > button {
-    border-radius: .5rem; font-size: .82rem; font-weight: 600;
-    border: 1px solid #cbd5e1; background: #fff; color: #475569; transition: all .15s;
+  [data-baseweb="popover"] li, [data-baseweb="menu"] li {
+    background: #fff !important; color: #1e293b !important;
   }
-  .stButton > button:hover {border-color: #4f46e5; color: #4f46e5; background: #fff;}
-  .stButton > button[kind="primary"] {background: #4f46e5; border-color: #4f46e5; color: #fff;}
-  .stButton > button[kind="primary"]:hover {background: #4338ca; border-color: #4338ca; color: #fff;}
-  .stForm {border: none; padding: 0;}
 
-  div[data-testid="stMetricValue"] {font-size: 1.4rem; font-weight: 800; color: #4f46e5;}
+  /* ---- radio (search-method toggle) ---- */
+  [data-testid="stRadioGroup"] {gap: .5rem !important;}
+  [data-testid="stRadioOption"] {color: #475569 !important; font-size: .82rem !important;}
+  [data-testid="stRadioOption"] p {
+    color: #475569 !important; font-size: .82rem !important;
+    font-weight: 600 !important; margin: 0 !important;
+  }
+  [data-testid="stRadioOption"][data-selected="true"] p {color: #4f46e5 !important;}
+  [data-testid="stWidgetLabel"] p {color: #64748b !important; font-size: .78rem !important;}
+
+  /* ---- buttons (kind is primaryFormSubmit / secondary since 1.59) ---- */
+  .stButton > button, .stFormSubmitButton > button,
+  button[data-testid="stBaseButton-secondary"] {
+    border-radius: .5rem !important; font-size: .82rem !important;
+    font-weight: 600 !important; border: 1px solid #cbd5e1 !important;
+    background: #fff !important; color: #475569 !important; transition: all .15s;
+  }
+  .stButton > button:hover, button[data-testid="stBaseButton-secondary"]:hover {
+    border-color: #4f46e5 !important; color: #4f46e5 !important; background: #fff !important;
+  }
+  button[kind="primary"], button[kind="primaryFormSubmit"],
+  button[data-testid="stBaseButton-primary"],
+  button[data-testid="stBaseButton-primaryFormSubmit"] {
+    background: #4f46e5 !important; border: 1px solid #4f46e5 !important;
+    color: #fff !important;
+  }
+  button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover,
+  button[data-testid="stBaseButton-primary"]:hover,
+  button[data-testid="stBaseButton-primaryFormSubmit"]:hover {
+    background: #4338ca !important; border-color: #4338ca !important; color: #fff !important;
+  }
+  .stForm, [data-testid="stForm"] {border: none !important; padding: 0 !important;}
+
+  /* ---- alerts: explicit contrast, never theme-inherited ---- */
+  [data-testid="stAlert"], [data-testid="stNotification"], .stAlert {
+    border-radius: .75rem !important; border: 1px solid #fde68a !important;
+    background: #fffbeb !important;
+  }
+  [data-testid="stAlert"] *, [data-testid="stNotification"] *, .stAlert * {
+    color: #92400e !important;
+  }
+  [data-testid="stAlert"] code {background: rgba(146,64,14,.1) !important;}
+
+  /* ---- misc ---- */
+  [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
+    color: #94a3b8 !important; font-size: .75rem !important;
+  }
+  [data-testid="stMetricValue"] {font-size: 1.4rem; font-weight: 800; color: #4f46e5;}
+  [data-testid="stExpander"] {background: #fff; border-radius: .75rem;}
+  [data-testid="stSpinner"] * {color: #4f46e5 !important;}
   hr {margin: 1.25rem 0; border-color: #e2e8f0;}
 </style>
 """
@@ -387,6 +503,11 @@ def empty_state(title: str, body: str, icon: str = "📍") -> None:
 # --------------------------------------------------------------------------
 
 def _distance_label(store: Store) -> str:
+    # A store in the searched pincode is labelled EXACT even when the measured
+    # distance is non-zero: several stores can share one postal area, and the
+    # origin is their centroid rather than any one of them.
+    if getattr(store, "exact_pincode", False):
+        return "EXACT"
     if store.distance is None:
         return "N/A"
     if store.distance < 0.05:
@@ -415,7 +536,7 @@ def store_card_html(store: Store, is_nearest: bool = False) -> str:
       <div class="tsc-card-top">
         <div style="max-width:70%">
           {premium}
-          <h3>{esc(store.display_name)}</h3>
+          <h3>{esc_pretty(store.display_name)}</h3>
         </div>
         <div class="tsc-pills">
           {nearest_pill}
@@ -468,7 +589,7 @@ def product_sections_html(store: Store) -> str:
         t = theme_for(category)
         rows = "".join(
             f"""<div class="tsc-prow" style="background:{t['head_bg']};border-color:{t['border']}">
-                  <span class="pn">{esc(name)}</span>
+                  <span class="pn">{esc_pretty(name)}</span>
                   <span class="pu" style="background:{t['pill_bg']};color:{t['pill_text']};border-color:{t['border']}">
                     {units} unit{'s' if units != 1 else ''}</span>
                 </div>"""
@@ -477,7 +598,7 @@ def product_sections_html(store: Store) -> str:
         blocks.append(
             f"""<div class="tsc-psection" style="border-color:{t['border']}">
                   <div class="head" style="background:{t['head_bg']};border-bottom-color:{t['border']}">
-                    <span class="t" style="color:{t['text']}">{esc(category)}</span>
+                    <span class="t" style="color:{t['text']}">{esc_pretty(category)}</span>
                     <span class="n" style="background:{t['pill_bg']};color:{t['pill_text']}">{len(items)} item{'s' if len(items) != 1 else ''}</span>
                   </div>
                   <div class="body">{rows}</div>
@@ -496,7 +617,7 @@ def show_products(store: Store) -> None:
     md(f"""
         <div class="tsc-modal-head">
           <span class="{chip_class}">{chip_text}</span>
-          <strong style="font-size:1rem;color:#1e293b">{esc(store.display_name)}</strong>
+          <strong style="font-size:1rem;color:#1e293b">{esc_pretty(store.display_name)}</strong>
         </div>
         <p style="font-size:.75rem;color:#64748b;margin:-.5rem 0 1rem">
           {total} products on display &middot; {units} total units &middot;
@@ -512,7 +633,7 @@ def show_products(store: Store) -> None:
         t = theme_for(category)
         rows = "".join(
             f"""<div class="tsc-prow" style="background:{t['head_bg']};border-color:{t['border']}">
-                  <span class="pn">{esc(name)}</span>
+                  <span class="pn">{esc_pretty(name)}</span>
                   <span class="pu" style="background:{t['pill_bg']};color:{t['pill_text']};border-color:{t['border']}">
                     {units_n} unit{'s' if units_n != 1 else ''}</span>
                 </div>"""
@@ -521,7 +642,7 @@ def show_products(store: Store) -> None:
         with columns[i % 2]:
             md(f"""<div class="tsc-psection" style="border-color:{t['border']}">
                       <div class="head" style="background:{t['head_bg']};border-bottom-color:{t['border']}">
-                        <span class="t" style="color:{t['text']}">{esc(category)}</span>
+                        <span class="t" style="color:{t['text']}">{esc_pretty(category)}</span>
                         <span class="n" style="background:{t['pill_bg']};color:{t['pill_text']}">{len(items)} item{'s' if len(items) != 1 else ''}</span>
                       </div>
                       <div class="body">{rows}</div>

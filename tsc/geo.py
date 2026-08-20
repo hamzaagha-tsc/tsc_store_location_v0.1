@@ -107,6 +107,25 @@ def _nominatim(query: str) -> tuple[float, float] | None:
     return (lat, lon) if 5 <= lat <= 39 and 60 <= lon <= 100 else None
 
 
+def _prefix_centroid(pincode: str, store_list: list[Store] | None
+                     ) -> tuple[float, float] | None:
+    """Centroid of our own stores sharing this pincode's 3-digit prefix.
+
+    A postal prefix covers roughly a city or district, so this is accurate
+    enough to rank stores and, unlike the network lookups, cannot fail or be
+    rate-limited. It needs no maintenance: it is derived from the store list.
+    """
+    prefix = pincode[:3]
+    points = [
+        (s.lat, s.lon) for s in (store_list or [])
+        if s.lat and s.lon and s.pincode[:3] == prefix
+    ]
+    if not points:
+        return None
+    return (sum(p[0] for p in points) / len(points),
+            sum(p[1] for p in points) / len(points))
+
+
 def coords_for_pincode(pincode: str, store_list: list[Store] | None = None
                        ) -> tuple[float, float] | None:
     """Best-effort coordinates for a searched pincode."""
@@ -114,10 +133,15 @@ def coords_for_pincode(pincode: str, store_list: list[Store] | None = None
     if len(pincode) != 6:
         return None
 
-    # 1. A store sits on this exact pincode - free and exact.
-    for store in store_list or []:
-        if store.pincode == pincode and store.lat and store.lon:
-            return (store.lat, store.lon)
+    # 1. Stores sitting on this exact pincode. Averaging them avoids making
+    #    whichever store happens to be listed first a trivial 0.0 km winner.
+    exact = [
+        (s.lat, s.lon) for s in (store_list or [])
+        if s.pincode == pincode and s.lat and s.lon
+    ]
+    if exact:
+        return (sum(p[0] for p in exact) / len(exact),
+                sum(p[1] for p in exact) / len(exact))
 
     # 2. Bundled offline directory.
     for entry in _area_directory():
@@ -138,12 +162,18 @@ def coords_for_pincode(pincode: str, store_list: list[Store] | None = None
             hit = _nominatim(query)
             if hit:
                 return hit
-        # 4. City centroid from the postal district name.
         key = office["district"].lower().strip()
         if key in CITY_COORDS:
             return CITY_COORDS[key]
 
-    return None
+    # 4. Offline fallbacks, so a rate-limited or unreachable geocoder never
+    #    leaves the search unrankable (pincode 110001 used to fail here).
+    hit = _prefix_centroid(pincode, store_list)
+    if hit:
+        return hit
+
+    offline_city = city_for_pincode(pincode).lower().strip()
+    return CITY_COORDS.get(offline_city)
 
 
 def city_for_pincode(pincode: str) -> str:

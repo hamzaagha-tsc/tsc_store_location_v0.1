@@ -98,7 +98,7 @@ def render() -> None:
 
         ui.md(f"""
             <div style="text-align:center;margin:1.5rem 0 1rem">
-              <span class="tsc-kicker">{ui.esc(product)} &middot; {years}-year warranty</span>
+              <span class="tsc-kicker">{ui.esc_pretty(product)} &middot; {years}-year warranty</span>
             </div>
             <div class="tsc-stats">
               <div class="tsc-stat"><p class="k">Per Year</p><p class="v">{_rupees(per_year)}</p>

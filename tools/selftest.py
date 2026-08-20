@@ -74,13 +74,44 @@ def main() -> int:
     origin = geo.coords_for_pincode("400053", all_stores)
     check("resolves coordinates", origin is not None, str(origin))
     ranked = store_lib.apply_distances(
-        [store_lib.Store.from_dict(s.to_dict()) for s in all_stores], origin, {})
+        [store_lib.Store.from_dict(s.to_dict()) for s in all_stores],
+        origin, {}, searched_pincode="400053")
     located = [s for s in ranked if s.distance is not None]
     check("ranks all stores", len(located) == len(all_stores))
-    check("sorted ascending",
-          all(located[i].distance <= located[i + 1].distance for i in range(len(located) - 1)))
     check("nearest is in Mumbai", "mumbai" in located[0].city.lower(),
           f"{located[0].display_name} @ {located[0].distance:.1f}km")
+
+    print("\nRANKING RULES")
+    # Regression: the stores API reports distances that are not measured from
+    # the searched pincode, which once put Felix Plaza Mall (122001) ahead of
+    # two stores standing on 122101. Ranking must come from our own coordinates.
+    for pin, expect_city in (("122101", "gurugram"), ("560064", "bengaluru"),
+                             ("600042", "chennai")):
+        pin_origin = geo.coords_for_pincode(pin, all_stores)
+        pin_ranked = store_lib.apply_distances(
+            [store_lib.Store.from_dict(s.to_dict()) for s in all_stores],
+            pin_origin, {}, searched_pincode=pin)
+
+        same = [i for i, s in enumerate(pin_ranked) if s.exact_pincode]
+        other = [i for i, s in enumerate(pin_ranked) if not s.exact_pincode]
+        stores_on_pin = [s for s in all_stores if s.pincode == pin]
+
+        check(f"{pin}: origin resolves", pin_origin is not None)
+        check(f"{pin}: every store rankable",
+              all(s.distance is not None for s in pin_ranked))
+        if stores_on_pin:
+            check(f"{pin}: same-pincode stores rank first",
+                  bool(same) and (not other or max(same) < min(other)),
+                  f"{len(stores_on_pin)} store(s) on {pin}, top = "
+                  f"{pin_ranked[0].display_name}")
+        check(f"{pin}: distances ascending within groups",
+              all(pin_ranked[i].distance <= pin_ranked[i + 1].distance
+                  for i in range(len(pin_ranked) - 1)
+                  if pin_ranked[i].exact_pincode == pin_ranked[i + 1].exact_pincode))
+
+    # 110001 previously resolved to None and left the search unrankable.
+    check("110001 resolves (was a failure case)",
+          geo.coords_for_pincode("110001", all_stores) is not None)
 
     print("\nCOD")
     cod = cod_pincodes()

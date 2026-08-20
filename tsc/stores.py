@@ -59,6 +59,10 @@ class Store:
     products: dict[str, int] = field(default_factory=dict)   # product name -> units on display
     categories: dict[str, str] = field(default_factory=dict)  # product name -> category
     distance: float | None = None
+    # True when the store's own pincode equals the one being searched. Such a
+    # store is in the customer's postal area by definition and is ranked ahead
+    # of anything outside it, whatever the measured distance says.
+    exact_pincode: bool = False
 
     # -- derived -----------------------------------------------------------
 
@@ -90,6 +94,7 @@ class Store:
     def to_dict(self) -> dict[str, Any]:
         data = self.__dict__.copy()
         data.pop("distance", None)
+        data.pop("exact_pincode", None)
         return data
 
     @classmethod
@@ -338,18 +343,36 @@ def apply_distances(
     stores: list[Store],
     origin: tuple[float, float] | None,
     api_distances: dict[str, float] | None = None,
+    searched_pincode: str | None = None,
 ) -> list[Store]:
     """Attach a distance to each store and return them nearest-first.
 
-    Prefers the server-computed distance from the stores API (which accounts
-    for real road geography); falls back to great-circle from `origin`.
+    Distance is computed from our own store coordinates rather than from the
+    stores API's `distance` field. That field is not measured from the searched
+    pincode: it regularly reports a road distance shorter than the straight-line
+    distance (geometrically impossible), and for pincode 560064 it placed a
+    store standing *on* that pincode 11.3 km away while ranking one 5.4 km out
+    as 2.4 km. The API's coordinates are reliable; its distances are not, so
+    they are used only when we cannot resolve an origin ourselves.
+
+    Ordering puts stores whose own pincode matches the search first — they are
+    in the customer's postal area by definition — then everything else by
+    distance. Displayed distances stay truthful either way.
     """
     api_distances = api_distances or {}
-    for store in stores:
-        distance = api_distances.get(store.store_id)
-        if distance is None and origin and store.lat is not None and store.lon is not None:
-            distance = haversine_km(origin[0], origin[1], store.lat, store.lon)
-        store.distance = distance
+    searched = (searched_pincode or "").strip()
 
-    stores.sort(key=lambda s: (s.distance is None, s.distance if s.distance is not None else 0.0))
+    for store in stores:
+        store.exact_pincode = bool(searched) and store.pincode == searched
+
+        if origin and store.lat is not None and store.lon is not None:
+            store.distance = haversine_km(origin[0], origin[1], store.lat, store.lon)
+        else:
+            store.distance = api_distances.get(store.store_id)
+
+    stores.sort(key=lambda s: (
+        not s.exact_pincode,                                    # same pincode first
+        s.distance is None,                                     # unrankable last
+        s.distance if s.distance is not None else 0.0,
+    ))
     return stores

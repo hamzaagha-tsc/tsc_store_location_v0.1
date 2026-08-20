@@ -4,9 +4,9 @@ Two search modes, matching the original:
   - Area / Pincode : nearest stores to a 6-digit pincode
   - Store Name     : pick a store, then see its city and zone neighbours
 
-Distances come from the stores API, which computes them server-side for the
-searched pincode. Great-circle distance from the resolved pincode coordinates
-is used as a fallback when the API is unavailable.
+Ranking uses great-circle distance from the searched pincode, computed from our
+own store coordinates, with stores sharing the searched pincode placed first.
+See stores.apply_distances for why the API's own distance field is not trusted.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ def _search(stores: list[Store], pincode: str) -> dict:
         distances = _api_distances(pincode)
         origin = geo.coords_for_pincode(pincode, stores)
         ranked = apply_distances([Store.from_dict(s.to_dict()) for s in stores],
-                                 origin, distances)
+                                 origin, distances, searched_pincode=pincode)
     return {
         "pincode": pincode,
         "origin": origin,
@@ -163,7 +163,7 @@ def _by_name(stores: list[Store]) -> None:
         by_city.setdefault(store.city or "Other", []).append(store)
 
     labels = {
-        f"{s.display_name}  ·  {s.city}": s
+        f"{ui.pretty(s.display_name)}  ·  {s.city}": s
         for city in sorted(by_city)
         for s in sorted(by_city[city], key=lambda x: x.display_name)
     }
@@ -197,7 +197,7 @@ def _by_name(stores: list[Store]) -> None:
             store.distance = None
 
     st.caption(
-        f'Showing selected store "{selected.display_name}" and neighboring locations'
+        f'Showing selected store "{ui.pretty(selected.display_name)}" and neighboring locations'
     )
 
     if selected.lat and selected.lon:
